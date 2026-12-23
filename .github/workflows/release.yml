@@ -91,7 +91,8 @@ jobs:
           cp dist/iptv-proxy dist/pkg/iptv-proxy
           cp configs/config.example.yaml dist/pkg/config.example.yaml
           cp README.md dist/pkg/README.md
-          tar -C dist/pkg -czf "dist/iptv-proxy_${VERSION}_linux_${GOARCH}.tar.gz" iptv-proxy config.example.yaml README.md
+          cp LICENSE dist/pkg/LICENSE
+          tar -C dist/pkg -czf "dist/iptv-proxy_${VERSION}_linux_${GOARCH}.tar.gz" iptv-proxy config.example.yaml README.md LICENSE
           ls -lh dist/*.tar.gz
 
       - name: Upload binary artifact
@@ -140,6 +141,7 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.version=${{ needs.prepare.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=MIT
           cache-from: type=gha
           cache-to: type=gha,mode=max
 

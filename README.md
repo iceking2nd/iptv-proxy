@@ -211,3 +211,18 @@ go test ./...
 ```
 
 测试覆盖：Ethernet/VLAN/IPv4/UDP/IGMP 报文编解码与校验和、DHCP 报文与状态机（DISCOVER/OFFER/REQUEST/ACK/NAK/重传/续租/Release）、IGMP Join/Leave/延迟离开/Query 响应/源 IP 更新、组播会话 fan-out/慢客户端丢包/客户端上限、HTTP 流式转发/目标校验/嵌入式前端资源/WebSocket 状态主动推送、配置加载（dhcp/static）与日志 func 字段格式。
+
+## 许可证
+
+本项目基于 [MIT License](LICENSE) 开源。
+
+第三方依赖许可证（仅列出直接/构建期依赖，均为宽松或弱 copyleft，不含 GPL/AGPL/LGPL/SSPL）：
+
+| 依赖 | 许可证 |
+|------|--------|
+| `github.com/spf13/cobra`、`github.com/spf13/afero`、`github.com/inconshreveable/mousetrap`、`go.yaml.in/yaml/v3` | Apache-2.0 |
+| `github.com/spf13/viper`、`github.com/spf13/cast`、`github.com/sirupsen/logrus`、`github.com/gorilla/websocket`、`github.com/fsnotify/fsnotify`、`github.com/spf13/pflag`、`golang.org/x/sys`、`golang.org/x/text` | MIT / BSD-3-Clause |
+| `vue`、`element-plus`、`vite`、`@vitejs/plugin-vue` | MIT |
+| `lightningcss`（Vite 构建期 CSS 处理依赖，不随二进制发布） | MPL-2.0（弱 copyleft，仅构建期） |
+
+Go 最终二进制中实际链接的模块清单可通过 `go list -deps -f '{{with .Module}}{{.Path}} {{.Version}}{{end}}' ./cmd/iptv-proxy` 核查。
