@@ -1,0 +1,43 @@
+# 所有配置项均可通过 IPTV_PROXY_ 前缀环境变量覆盖（. 替换为 _ 并转大写），
+# 例如 IPTV_PROXY_AUTH_MODE、IPTV_PROXY_HTTP_LISTEN；优先级：--log-level/命令行 > 环境变量 > 配置文件 > 默认值。
+# 只使用环境变量时可以不传 -c/--config。
+log:
+  level: info # trace | debug | info | warn | error
+
+auth:
+  # 认证接口（通常接 3964 TR-069/VLAN bridge 的 veth）
+  interface: eth-auth
+  # 可选：强制修改接口 MAC（需要 CAP_NET_ADMIN；DHCP/IGMP 都会使用它）
+  # mac: "26:E3:48:E1:83:DD"
+  mode: dhcp # dhcp | static
+  # static 模式使用：静态 IP；支持 CIDR 或 static_ip + static_prefix
+  # static_ip: 10.242.65.102/17
+  # static_ip: 10.242.65.102
+  # static_prefix: 17
+  # static_apply: true
+  dhcp:
+    hostname: iptv-proxy
+    # vendor_class: ""
+    retry_interval: 5s
+    release_on_exit: false
+
+multicast:
+  # 组播接口（通常接 3996 组播 VLAN bridge 的 veth），只用于 raw IGMP 与收组播
+  interface: eth-mc
+  # IGMP 源 MAC；默认使用认证接口 MAC（或 auth.mac）
+  # source_mac: "26:E3:48:E1:83:DD"
+  report_interval: 30s
+  leave_delay: 2s
+  max_query_delay: 5s
+  send_leave: true
+  buffer_size: 256
+  read_buffer_bytes: 4194304
+
+http:
+  # LAN 侧监听地址（容器内对应 LAN bridge 的接口地址）
+  listen: 0.0.0.0:4022
+  content_type: video/mpeg
+  max_clients: 32
+  enable_status: true
+  # WebSocket 状态推送间隔
+  status_interval: 1s

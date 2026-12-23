@@ -1,0 +1,7 @@
+/dist/
+/webui/node_modules/
+*.exe
+*.test
+*.out
+.idea/
+.vscode/
