@@ -51,6 +51,7 @@ type MulticastConfig struct {
 	LeaveDelay      time.Duration `yaml:"leave_delay"`
 	MaxQueryDelay   time.Duration `yaml:"max_query_delay"`
 	SendLeave       bool          `yaml:"send_leave"`
+	ReportOnAuth    bool          `yaml:"report_on_auth"`
 	BufferSize      int           `yaml:"buffer_size"`
 	ReadBufferBytes int           `yaml:"read_buffer_bytes"`
 }
@@ -81,6 +82,7 @@ func Default() Config {
 			LeaveDelay:      2 * time.Second,
 			MaxQueryDelay:   5 * time.Second,
 			SendLeave:       true,
+			ReportOnAuth:    true,
 			BufferSize:      256,
 			ReadBufferBytes: 4 << 20,
 		},
@@ -129,6 +131,7 @@ func Load(path string, logLevelOverride string) (*Config, error) {
 	cfg.Multicast.LeaveDelay = v.GetDuration("multicast.leave_delay")
 	cfg.Multicast.MaxQueryDelay = v.GetDuration("multicast.max_query_delay")
 	cfg.Multicast.SendLeave = v.GetBool("multicast.send_leave")
+	cfg.Multicast.ReportOnAuth = v.GetBool("multicast.report_on_auth")
 	cfg.Multicast.BufferSize = v.GetInt("multicast.buffer_size")
 	cfg.Multicast.ReadBufferBytes = v.GetInt("multicast.read_buffer_bytes")
 
@@ -163,6 +166,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("multicast.leave_delay", d.Multicast.LeaveDelay)
 	v.SetDefault("multicast.max_query_delay", d.Multicast.MaxQueryDelay)
 	v.SetDefault("multicast.send_leave", d.Multicast.SendLeave)
+	v.SetDefault("multicast.report_on_auth", d.Multicast.ReportOnAuth)
 	v.SetDefault("multicast.buffer_size", d.Multicast.BufferSize)
 	v.SetDefault("multicast.read_buffer_bytes", d.Multicast.ReadBufferBytes)
 	v.SetDefault("http.listen", d.HTTP.Listen)

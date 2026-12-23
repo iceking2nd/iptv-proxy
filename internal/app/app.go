@@ -67,6 +67,19 @@ func Run(ctx context.Context, cfg *config.Config, version string) error {
 		MaxQueryDelay:  cfg.Multicast.MaxQueryDelay,
 		SendLeave:      cfg.Multicast.SendLeave,
 	})
+	if cfg.Multicast.ReportOnAuth && cfg.Auth.Interface != cfg.Multicast.Interface {
+		authReportSock, err := raw.OpenSocketOptions(cfg.Auth.Interface, raw.Options{
+			Protocol:    raw.EthPIPv4,
+			Promiscuous: false,
+		})
+		if err != nil {
+			_ = mcSock.Close()
+			return fmt.Errorf("auth report interface %q: %w", cfg.Auth.Interface, err)
+		}
+		defer func() { _ = authReportSock.Close() }()
+		igmpMgr.AddReportSocket(authReportSock)
+		log.WithField("interface", cfg.Auth.Interface).Info("IGMP reports will also be sent on auth interface")
+	}
 	proxyMgr := proxy.NewManager(igmpMgr, proxy.Config{
 		BufferSize: cfg.Multicast.BufferSize,
 		MaxClients: cfg.HTTP.MaxClients,

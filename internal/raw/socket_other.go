@@ -11,7 +11,21 @@ import (
 // Socket is a stub on non-Linux systems.
 type Socket struct{}
 
+// EthPIPv4 is the Ethernet protocol number for IPv4 frames.
+const EthPIPv4 = 0x0800
+
+// Options configures an AF_PACKET socket.
+type Options struct {
+	Protocol        uint16
+	Promiscuous     bool
+	ReadBufferBytes int
+}
+
 func OpenSocket(string, int) (*Socket, error) {
+	return nil, fmt.Errorf("raw: AF_PACKET unsupported on %s", runtime.GOOS)
+}
+
+func OpenSocketOptions(string, Options) (*Socket, error) {
 	return nil, fmt.Errorf("raw: AF_PACKET unsupported on %s", runtime.GOOS)
 }
 

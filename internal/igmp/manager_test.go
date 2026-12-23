@@ -151,6 +151,44 @@ func TestJoinSendsReportAndLeave(t *testing.T) {
 	}
 }
 
+func TestReportsAndLeavesSentToAllReportSockets(t *testing.T) {
+	mcMAC, _ := net.ParseMAC("26:e3:48:e1:83:dd")
+	authMAC, _ := net.ParseMAC("26:e3:48:e1:83:de")
+	srcMAC, _ := net.ParseMAC("26:e3:48:e1:83:df")
+	mcSock := newFakeSocket(mcMAC)
+	authSock := newFakeSocket(authMAC)
+	mgr := NewManager(mcSock, Config{
+		SourceMAC:      srcMAC,
+		ReportInterval: time.Hour,
+		LeaveDelay:     0,
+		SendLeave:      true,
+	})
+	mgr.AddReportSocket(authSock)
+	mgr.SetSourceIP(net.ParseIP("10.242.65.102"))
+	group := net.ParseIP("239.3.1.20").To4()
+	if err := mgr.Join(group); err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+	for name, sock := range map[string]*fakeSocket{"multicast": mcSock, "auth": authSock} {
+		pkts := waitPackets(t, sock, 1, time.Second)
+		mac, srcIP, dstIP, msg := decodeIGMPFrame(t, pkts[0])
+		if mac.String() != srcMAC.String() || srcIP.String() != "10.242.65.102" || !dstIP.Equal(group) {
+			t.Fatalf("%s report header mismatch: mac=%v src=%v dst=%v", name, mac, srcIP, dstIP)
+		}
+		if msg.Type != packet.IGMPTypeReportV2 || !msg.Group.Equal(group) {
+			t.Fatalf("%s report igmp mismatch: %+v", name, msg)
+		}
+	}
+	mgr.Leave(group)
+	for name, sock := range map[string]*fakeSocket{"multicast": mcSock, "auth": authSock} {
+		pkts := waitPackets(t, sock, 2, time.Second)
+		_, _, dstIP, msg := decodeIGMPFrame(t, pkts[1])
+		if msg.Type != packet.IGMPTypeLeaveV2 || !msg.Group.Equal(group) || dstIP.String() != "224.0.0.2" {
+			t.Fatalf("%s leave mismatch: dst=%v msg=%+v", name, dstIP, msg)
+		}
+	}
+}
+
 func TestRejoinCancelsPendingLeave(t *testing.T) {
 	sock := newFakeSocket(nil)
 	mgr := NewManager(sock, Config{

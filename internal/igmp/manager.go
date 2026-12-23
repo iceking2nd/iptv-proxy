@@ -41,11 +41,12 @@ type Manager struct {
 	sock FrameSocket
 	cfg  Config
 
-	mu       sync.Mutex
-	srcMAC   net.HardwareAddr
-	sourceIP net.IP
-	groups   map[string]*groupState
-	onData   func(group net.IP, port uint16, payload []byte)
+	mu          sync.Mutex
+	srcMAC      net.HardwareAddr
+	sourceIP    net.IP
+	groups      map[string]*groupState
+	onData      func(group net.IP, port uint16, payload []byte)
+	reportSocks []FrameSocket
 
 	randInt func(int64) int64
 }
@@ -62,13 +63,34 @@ func NewManager(sock FrameSocket, cfg Config) *Manager {
 	if len(mac) != 6 && sock != nil {
 		mac = append(net.HardwareAddr(nil), sock.HardwareAddr()...)
 	}
-	return &Manager{
-		sock:    sock,
-		cfg:     cfg,
-		srcMAC:  mac,
-		groups:  make(map[string]*groupState),
-		randInt: rand.Int64N,
+	var reportSocks []FrameSocket
+	if sock != nil {
+		reportSocks = append(reportSocks, sock)
 	}
+	return &Manager{
+		sock:        sock,
+		cfg:         cfg,
+		srcMAC:      mac,
+		groups:      make(map[string]*groupState),
+		reportSocks: reportSocks,
+		randInt:     rand.Int64N,
+	}
+}
+
+// AddReportSocket adds another interface socket on which IGMP reports and leaves are sent.
+func (m *Manager) AddReportSocket(sock FrameSocket) {
+	if sock == nil {
+		return
+	}
+	m.mu.Lock()
+	m.reportSocks = append(m.reportSocks, sock)
+	m.mu.Unlock()
+}
+
+func (m *Manager) currentReportSockets() []FrameSocket {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]FrameSocket(nil), m.reportSocks...)
 }
 
 // SetDatagramHandler registers the callback for received multicast UDP payloads.
@@ -386,13 +408,20 @@ func (m *Manager) sendReport(group net.IP) {
 		logging.WithFunc(0).WithError(err).WithField("group", group.String()).Error("build IGMP report failed")
 		return
 	}
-	if err := m.sock.WriteFrame(frame); err != nil {
-		logging.WithFunc(0).WithError(err).WithField("group", group.String()).Warn("send IGMP report failed")
-		return
+	socks := m.currentReportSockets()
+	for _, sock := range socks {
+		if err := sock.WriteFrame(frame); err != nil {
+			logging.WithFunc(0).WithError(err).WithFields(map[string]any{
+				"group": group.String(), "src_ip": srcIP.String(), "src_mac": srcMAC.String(),
+				"writer_mac": fmt.Sprint(sock.HardwareAddr()),
+			}).Warn("send IGMP report failed")
+			continue
+		}
+		logging.WithFunc(0).WithFields(map[string]any{
+			"group": group.String(), "src_ip": srcIP.String(), "src_mac": srcMAC.String(),
+			"writer_mac": fmt.Sprint(sock.HardwareAddr()),
+		}).Debug("IGMP report sent")
 	}
-	logging.WithFunc(0).WithFields(map[string]any{
-		"group": group.String(), "src_ip": srcIP.String(), "src_mac": srcMAC.String(),
-	}).Debug("IGMP report sent")
 }
 
 func (m *Manager) sendLeave(group net.IP) {
@@ -406,11 +435,18 @@ func (m *Manager) sendLeave(group net.IP) {
 		logging.WithFunc(0).WithError(err).WithField("group", group.String()).Error("build IGMP leave failed")
 		return
 	}
-	if err := m.sock.WriteFrame(frame); err != nil {
-		logging.WithFunc(0).WithError(err).WithField("group", group.String()).Warn("send IGMP leave failed")
-		return
+	socks := m.currentReportSockets()
+	for _, sock := range socks {
+		if err := sock.WriteFrame(frame); err != nil {
+			logging.WithFunc(0).WithError(err).WithFields(map[string]any{
+				"group": group.String(), "src_ip": srcIP.String(), "src_mac": srcMAC.String(),
+				"writer_mac": fmt.Sprint(sock.HardwareAddr()),
+			}).Warn("send IGMP leave failed")
+			continue
+		}
+		logging.WithFunc(0).WithFields(map[string]any{
+			"group": group.String(), "src_ip": srcIP.String(), "src_mac": srcMAC.String(),
+			"writer_mac": fmt.Sprint(sock.HardwareAddr()),
+		}).Debug("IGMP leave sent")
 	}
-	logging.WithFunc(0).WithFields(map[string]any{
-		"group": group.String(), "src_ip": srcIP.String(), "src_mac": srcMAC.String(),
-	}).Debug("IGMP leave sent")
 }

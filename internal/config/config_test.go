@@ -93,7 +93,7 @@ multicast:
 		t.Fatalf("unexpected dhcp defaults: %+v", cfg.Auth.DHCP)
 	}
 	if cfg.Multicast.ReportInterval != 30*time.Second || cfg.Multicast.LeaveDelay != 2*time.Second ||
-		!cfg.Multicast.SendLeave || cfg.Multicast.BufferSize != 256 || cfg.Multicast.MaxQueryDelay != 5*time.Second {
+		!cfg.Multicast.SendLeave || !cfg.Multicast.ReportOnAuth || cfg.Multicast.BufferSize != 256 || cfg.Multicast.MaxQueryDelay != 5*time.Second {
 		t.Fatalf("unexpected multicast defaults: %+v", cfg.Multicast)
 	}
 	if cfg.HTTP.Listen != "127.0.0.1:18080" || cfg.HTTP.ContentType != "video/mpeg" || cfg.HTTP.MaxClients != 32 || !cfg.HTTP.EnableStatus || cfg.HTTP.StatusInterval != time.Second {
@@ -128,6 +128,7 @@ func TestLoadAllFromEnvironmentOnly(t *testing.T) {
 		"IPTV_PROXY_MULTICAST_LEAVE_DELAY":       "3s",
 		"IPTV_PROXY_MULTICAST_MAX_QUERY_DELAY":   "4s",
 		"IPTV_PROXY_MULTICAST_SEND_LEAVE":        "false",
+		"IPTV_PROXY_MULTICAST_REPORT_ON_AUTH":    "false",
 		"IPTV_PROXY_MULTICAST_BUFFER_SIZE":       "64",
 		"IPTV_PROXY_MULTICAST_READ_BUFFER_BYTES": "2048",
 		"IPTV_PROXY_HTTP_LISTEN":                 "127.0.0.1:9999",
@@ -156,7 +157,7 @@ func TestLoadAllFromEnvironmentOnly(t *testing.T) {
 	if cfg.Multicast.Interface != "env-mc" || cfg.Multicast.SourceMAC != "02:00:00:00:00:01" ||
 		cfg.Multicast.ReportInterval != 40*time.Second || cfg.Multicast.LeaveDelay != 3*time.Second ||
 		cfg.Multicast.MaxQueryDelay != 4*time.Second || cfg.Multicast.SendLeave ||
-		cfg.Multicast.BufferSize != 64 || cfg.Multicast.ReadBufferBytes != 2048 {
+		cfg.Multicast.ReportOnAuth || cfg.Multicast.BufferSize != 64 || cfg.Multicast.ReadBufferBytes != 2048 {
 		t.Fatalf("unexpected multicast env values: %+v", cfg.Multicast)
 	}
 	if cfg.HTTP.Listen != "127.0.0.1:9999" || cfg.HTTP.ContentType != "application/octet-stream" ||

@@ -5,7 +5,7 @@ log:
   level: info # trace | debug | info | warn | error
 
 auth:
-  # 认证接口（通常接 3964 TR-069/VLAN bridge 的 veth）
+  # 认证接口（承载 DHCP 租约/认证流量的接口）
   interface: eth-auth
   # 可选：强制修改接口 MAC（需要 CAP_NET_ADMIN；DHCP/IGMP 都会使用它）
   # mac: "26:E3:48:E1:83:DD"
@@ -22,7 +22,7 @@ auth:
     release_on_exit: false
 
 multicast:
-  # 组播接口（通常接 3996 组播 VLAN bridge 的 veth），只用于 raw IGMP 与收组播
+  # 组播接口（接收组播流的接口），用于 raw IGMP 与收组播
   interface: eth-mc
   # IGMP 源 MAC；默认使用认证接口 MAC（或 auth.mac）
   # source_mac: "26:E3:48:E1:83:DD"
@@ -30,6 +30,8 @@ multicast:
   leave_delay: 2s
   max_query_delay: 5s
   send_leave: true
+  # 同时在认证接口发送 IGMP Report/Leave（部分 OLT 要求在认证 VLAN 上收到加组报文）
+  report_on_auth: true
   buffer_size: 256
   read_buffer_bytes: 4194304
 
