@@ -17,6 +17,8 @@ const (
 	IGMPTypeLeaveV2  = 0x17
 )
 
+var routerAlertOption = []byte{0x94, 0x04, 0x00, 0x00}
+
 // IGMPMessage is a parsed IGMP message (v1/v2/v3 query or v2 report/leave).
 type IGMPMessage struct {
 	Type        uint8
@@ -177,7 +179,9 @@ func BuildIGMPv2Frame(srcMAC net.HardwareAddr, srcIP, groupIP net.IP, msgType ui
 	if err != nil {
 		return nil, err
 	}
-	ip, err := BuildIPv4(src4, dstIP, ProtocolIGMP, 1, igmp)
+	// RFC 2236: IGMPv2 messages use TTL 1, TOS 0xc0 (Internet Control) and
+	// carry the Router Alert IP option (0x94, length 4, value 0).
+	ip, err := BuildIPv4WithOptions(src4, dstIP, ProtocolIGMP, 1, 0xc0, routerAlertOption, igmp)
 	if err != nil {
 		return nil, err
 	}

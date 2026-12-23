@@ -119,24 +119,38 @@ func ParseIPv4(b []byte) (IPv4Packet, error) {
 
 // BuildIPv4 builds an IPv4 packet with a 20-byte header.
 func BuildIPv4(src, dst net.IP, protocol, ttl uint8, payload []byte) ([]byte, error) {
+	return BuildIPv4WithOptions(src, dst, protocol, ttl, 0, nil, payload)
+}
+
+// BuildIPv4WithOptions builds an IPv4 packet with optional TOS and IP options.
+func BuildIPv4WithOptions(src, dst net.IP, protocol, ttl, tos uint8, options, payload []byte) ([]byte, error) {
 	src4 := src.To4()
 	dst4 := dst.To4()
 	if src4 == nil || dst4 == nil {
 		return nil, errors.New("packet: ipv4 address required")
 	}
-	totalLen := 20 + len(payload)
+	if len(options)%4 != 0 {
+		return nil, errors.New("packet: ipv4 options must be 4-byte aligned")
+	}
+	ihl := 20 + len(options)
+	if ihl > 60 {
+		return nil, errors.New("packet: ipv4 options too long")
+	}
+	totalLen := ihl + len(payload)
 	if totalLen > 0xffff {
 		return nil, errors.New("packet: ipv4 payload too large")
 	}
 	b := make([]byte, totalLen)
-	b[0] = 0x45
+	b[0] = byte(0x40 | ihl/4)
+	b[1] = tos
 	binary.BigEndian.PutUint16(b[2:4], uint16(totalLen))
 	b[8] = ttl
 	b[9] = protocol
 	copy(b[12:16], src4)
 	copy(b[16:20], dst4)
-	binary.BigEndian.PutUint16(b[10:12], Checksum(b[:20]))
-	copy(b[20:], payload)
+	copy(b[20:ihl], options)
+	binary.BigEndian.PutUint16(b[10:12], Checksum(b[:ihl]))
+	copy(b[ihl:], payload)
 	return b, nil
 }
 

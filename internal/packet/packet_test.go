@@ -135,6 +135,32 @@ func udpWithFrag(udp []byte) []byte {
 	return out
 }
 
+func TestBuildIPv4WithOptions(t *testing.T) {
+	src := net.ParseIP("10.0.0.1").To4()
+	dst := net.ParseIP("239.3.1.1").To4()
+	opts := []byte{0x94, 0x04, 0x00, 0x00}
+	raw, err := BuildIPv4WithOptions(src, dst, 2, 1, 0xc0, opts, []byte{1, 2, 3, 4})
+	if err != nil {
+		t.Fatalf("BuildIPv4WithOptions: %v", err)
+	}
+	if ihl := int(raw[0]&0x0f) * 4; ihl != 24 || raw[1] != 0xc0 {
+		t.Fatalf("ihl=%d tos=%#x", ihl, raw[1])
+	}
+	if Checksum(raw[:24]) != 0 {
+		t.Fatal("bad checksum with options")
+	}
+	p, err := ParseIPv4(raw)
+	if err != nil {
+		t.Fatalf("ParseIPv4 with options: %v", err)
+	}
+	if !bytes.Equal(p.Payload, []byte{1, 2, 3, 4}) {
+		t.Fatalf("payload = %x", p.Payload)
+	}
+	if _, err := BuildIPv4WithOptions(src, dst, 2, 1, 0, []byte{1, 2, 3}, nil); err == nil {
+		t.Fatal("expected unaligned option error")
+	}
+}
+
 func TestIGMPPackets(t *testing.T) {
 	group := net.ParseIP("239.3.1.1").To4()
 
@@ -221,6 +247,19 @@ func TestBuildIGMPv2Frame(t *testing.T) {
 	}
 	if ip.Protocol != 2 || ip.TTL != 1 || !ip.SrcIP.Equal(srcIP) || !ip.DstIP.Equal(group) {
 		t.Fatalf("bad ip: %+v", ip)
+	}
+	// RFC 2236: TOS 0xc0, Router Alert option (IP header 24 bytes), valid checksum.
+	if eth.Payload[1] != 0xc0 {
+		t.Fatalf("tos = %#x, want 0xc0", eth.Payload[1])
+	}
+	if ihl := int(eth.Payload[0]&0x0f) * 4; ihl != 24 {
+		t.Fatalf("ip header length = %d, want 24 (Router Alert)", ihl)
+	}
+	if !bytes.Equal(eth.Payload[20:24], []byte{0x94, 0x04, 0x00, 0x00}) {
+		t.Fatalf("missing Router Alert option: %x", eth.Payload[20:24])
+	}
+	if Checksum(eth.Payload[:24]) != 0 {
+		t.Fatal("invalid ipv4 header checksum")
 	}
 	msg, err := ParseIGMP(ip.Payload)
 	if err != nil || msg.Type != IGMPTypeReportV2 || !msg.Group.Equal(group) {
