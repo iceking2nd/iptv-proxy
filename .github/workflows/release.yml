@@ -9,6 +9,13 @@ permissions:
   contents: write
   packages: write
 
+# This repository uses Git SHA-256 object format; make actions/checkout init
+# its temporary repository with the same algorithm before fetching.
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultObjectFormat
+  GIT_CONFIG_VALUE_0: sha256
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
