@@ -267,3 +267,40 @@ jobs:
             --title "iptv-proxy ${GITHUB_REF_NAME}" \
             --generate-notes \
             "${latest_flag}"
+
+  cleanup:
+    name: Clean up failed and cancelled runs
+    needs:
+      - release
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      actions: write
+    steps:
+      - name: Delete failed and cancelled workflow runs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          deleted=0
+          failed=0
+          for status in failure cancelled; do
+            gh api --paginate \
+              "repos/${REPO}/actions/runs?status=${status}&per_page=100" \
+              --jq ".workflow_runs[] | select(.id != ${CURRENT_RUN_ID}) | .id" \
+              > "/tmp/${status}-run-ids.txt"
+            while IFS= read -r run_id; do
+              [[ -z "${run_id}" ]] && continue
+              if gh api --method DELETE "repos/${REPO}/actions/runs/${run_id}" >/dev/null; then
+                echo "Deleted ${status} workflow run ${run_id}"
+                deleted=$((deleted + 1))
+              else
+                echo "::warning::Failed to delete ${status} workflow run ${run_id}"
+                failed=$((failed + 1))
+              fi
+            done < "/tmp/${status}-run-ids.txt"
+          done
+          echo "Cleanup complete: deleted=${deleted} failed=${failed}"
