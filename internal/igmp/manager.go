@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"slices"
 	"sync"
 	"time"
 
@@ -84,6 +85,21 @@ func (m *Manager) AddReportSocket(sock FrameSocket) {
 	}
 	m.mu.Lock()
 	m.reportSocks = append(m.reportSocks, sock)
+	m.mu.Unlock()
+}
+
+// SetReportSockets replaces the sockets on which IGMP reports and leaves are sent.
+// Nil and duplicate sockets are ignored.
+func (m *Manager) SetReportSockets(socks ...FrameSocket) {
+	filtered := make([]FrameSocket, 0, len(socks))
+	for _, sock := range socks {
+		if sock == nil || slices.Contains(filtered, sock) {
+			continue
+		}
+		filtered = append(filtered, sock)
+	}
+	m.mu.Lock()
+	m.reportSocks = filtered
 	m.mu.Unlock()
 }
 

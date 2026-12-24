@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,6 +45,13 @@ type DHCPConfig struct {
 	ReleaseOnExit bool          `yaml:"release_on_exit"`
 }
 
+// Report modes for multicast.report_mode.
+const (
+	ReportModeMulticast = "multicast"
+	ReportModeAuth      = "auth"
+	ReportModeBoth      = "both"
+)
+
 type MulticastConfig struct {
 	Interface       string        `yaml:"interface"`
 	SourceMAC       string        `yaml:"source_mac"`
@@ -51,7 +59,7 @@ type MulticastConfig struct {
 	LeaveDelay      time.Duration `yaml:"leave_delay"`
 	MaxQueryDelay   time.Duration `yaml:"max_query_delay"`
 	SendLeave       bool          `yaml:"send_leave"`
-	ReportOnAuth    bool          `yaml:"report_on_auth"`
+	ReportMode      string        `yaml:"report_mode"`
 	BufferSize      int           `yaml:"buffer_size"`
 	ReadBufferBytes int           `yaml:"read_buffer_bytes"`
 }
@@ -82,7 +90,7 @@ func Default() Config {
 			LeaveDelay:      2 * time.Second,
 			MaxQueryDelay:   5 * time.Second,
 			SendLeave:       true,
-			ReportOnAuth:    true,
+			ReportMode:      ReportModeBoth,
 			BufferSize:      256,
 			ReadBufferBytes: 4 << 20,
 		},
@@ -131,7 +139,7 @@ func Load(path string, logLevelOverride string) (*Config, error) {
 	cfg.Multicast.LeaveDelay = v.GetDuration("multicast.leave_delay")
 	cfg.Multicast.MaxQueryDelay = v.GetDuration("multicast.max_query_delay")
 	cfg.Multicast.SendLeave = v.GetBool("multicast.send_leave")
-	cfg.Multicast.ReportOnAuth = v.GetBool("multicast.report_on_auth")
+	cfg.Multicast.ReportMode = strings.ToLower(strings.TrimSpace(v.GetString("multicast.report_mode")))
 	cfg.Multicast.BufferSize = v.GetInt("multicast.buffer_size")
 	cfg.Multicast.ReadBufferBytes = v.GetInt("multicast.read_buffer_bytes")
 
@@ -166,7 +174,7 @@ func setDefaults(v *viper.Viper) {
 	v.SetDefault("multicast.leave_delay", d.Multicast.LeaveDelay)
 	v.SetDefault("multicast.max_query_delay", d.Multicast.MaxQueryDelay)
 	v.SetDefault("multicast.send_leave", d.Multicast.SendLeave)
-	v.SetDefault("multicast.report_on_auth", d.Multicast.ReportOnAuth)
+	v.SetDefault("multicast.report_mode", d.Multicast.ReportMode)
 	v.SetDefault("multicast.buffer_size", d.Multicast.BufferSize)
 	v.SetDefault("multicast.read_buffer_bytes", d.Multicast.ReadBufferBytes)
 	v.SetDefault("http.listen", d.HTTP.Listen)
@@ -180,9 +188,6 @@ func setDefaults(v *viper.Viper) {
 func (c *Config) Validate() error {
 	if c.Log.Level == "" {
 		return fmt.Errorf("log.level must not be empty")
-	}
-	if c.Auth.Interface == "" {
-		return fmt.Errorf("auth.interface is required")
 	}
 	if c.Auth.MAC != "" {
 		if _, err := net.ParseMAC(c.Auth.MAC); err != nil {
@@ -218,6 +223,11 @@ func (c *Config) Validate() error {
 	if c.Multicast.MaxQueryDelay < 0 {
 		return fmt.Errorf("multicast.max_query_delay must be >= 0")
 	}
+	switch c.Multicast.ReportMode {
+	case ReportModeMulticast, ReportModeAuth, ReportModeBoth:
+	default:
+		return fmt.Errorf("multicast.report_mode must be multicast, auth or both, got %q", c.Multicast.ReportMode)
+	}
 	if c.Multicast.BufferSize < 8 {
 		return fmt.Errorf("multicast.buffer_size must be >= 8")
 	}
@@ -245,6 +255,37 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("http.status_interval must be > 0")
 	}
 	return nil
+}
+
+// EffectiveAuthInterface returns auth.interface, falling back to multicast.interface when unset.
+func (c *Config) EffectiveAuthInterface() string {
+	if c.Auth.Interface != "" {
+		return c.Auth.Interface
+	}
+	return c.Multicast.Interface
+}
+
+// ReportInterfaces returns the ordered, deduplicated interfaces on which IGMP reports and leaves are sent.
+func (c *Config) ReportInterfaces() []string {
+	mc := c.Multicast.Interface
+	auth := c.EffectiveAuthInterface()
+	var out []string
+	add := func(iface string) {
+		if iface == "" || slices.Contains(out, iface) {
+			return
+		}
+		out = append(out, iface)
+	}
+	switch c.Multicast.ReportMode {
+	case ReportModeAuth:
+		add(auth)
+	case ReportModeBoth:
+		add(mc)
+		add(auth)
+	default:
+		add(mc)
+	}
+	return out
 }
 
 // StaticAddress parses the configured static IPv4 address and returns it with its mask.

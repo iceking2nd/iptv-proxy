@@ -72,7 +72,7 @@ Docker 镜像（多阶段构建）可直接使用仓库根目录 `Dockerfile`，
 | 环境变量 | 对应配置项 | 默认值 / 示例 |
 |----------|------------|---------------|
 | `IPTV_PROXY_LOG_LEVEL` | `log.level` | `info`（`trace`/`debug`/`info`/`warn`/`error`） |
-| `IPTV_PROXY_AUTH_INTERFACE` | `auth.interface` | 必填，如 `eth1` |
+| `IPTV_PROXY_AUTH_INTERFACE` | `auth.interface` | 空（默认使用 `multicast.interface`，如 `eth1`） |
 | `IPTV_PROXY_AUTH_MAC` | `auth.mac` | 空（例：`02:00:00:00:00:01`） |
 | `IPTV_PROXY_AUTH_MODE` | `auth.mode` | `dhcp`（`dhcp` / `static`） |
 | `IPTV_PROXY_AUTH_STATIC_IP` | `auth.static_ip` | 空（例：`192.0.2.10/24` 或裸 IP） |
@@ -88,7 +88,7 @@ Docker 镜像（多阶段构建）可直接使用仓库根目录 `Dockerfile`，
 | `IPTV_PROXY_MULTICAST_LEAVE_DELAY` | `multicast.leave_delay` | `2s` |
 | `IPTV_PROXY_MULTICAST_MAX_QUERY_DELAY` | `multicast.max_query_delay` | `5s` |
 | `IPTV_PROXY_MULTICAST_SEND_LEAVE` | `multicast.send_leave` | `true` |
-| `IPTV_PROXY_MULTICAST_REPORT_ON_AUTH` | `multicast.report_on_auth` | `true`（同时在认证接口发送 IGMP Report/Leave） |
+| `IPTV_PROXY_MULTICAST_REPORT_MODE` | `multicast.report_mode` | `both`（`multicast` 仅组播接口 / `auth` 仅认证接口 / `both` 两个接口都发） |
 | `IPTV_PROXY_MULTICAST_BUFFER_SIZE` | `multicast.buffer_size` | `256` |
 | `IPTV_PROXY_MULTICAST_READ_BUFFER_BYTES` | `multicast.read_buffer_bytes` | `4194304` |
 | `IPTV_PROXY_HTTP_LISTEN` | `http.listen` | `0.0.0.0:4022` |
@@ -110,7 +110,7 @@ IPTV_PROXY_HTTP_STATUS_INTERVAL=1s \
 
 ### 认证接口（`auth`）
 
-- `auth.interface`：认证接口名（容器内看到的网卡名）。
+- `auth.interface`：认证接口名（容器内看到的网卡名）。可选，不设置时使用 `multicast.interface`。
 - `auth.mode`：
   - `dhcp`：通过认证接口发送 DHCP 请求（**AF_PACKET 广播，接口无 IP 时也可工作**），拿到租约 IP、子网掩码、网关、租期；T1/T2 自动续租/重绑定；租约 IP 自动作为 IGMP 源 IP。默认带广播标志、Option 61（1+MAC）、PRL、Hostname。
   - `static`：使用 `auth.static_ip` 作为 IGMP 源 IP。`static_ip` 支持 CIDR（如 `192.0.2.10/24`），或写裸 IP 并配 `auth.static_prefix`（默认 24）。
@@ -130,7 +130,7 @@ DHCP 成功后会通过 ioctl 配置认证接口地址（若容器缺少 `CAP_NE
 - `multicast.leave_delay`：最后一个订阅者离开后延迟发送 Leave 的时间（默认 2s；延迟内重新加入会取消 Leave）。
 - `multicast.max_query_delay`：响应 OLT IGMP Query 的最大随机延迟上限（默认 5s；查询自带 Max Resp Time 更小时以查询为准）。
 - `multicast.send_leave`：最后订阅者离开时是否发送 IGMPv2 Leave。
-- `multicast.report_on_auth`（默认 `true`）：认证接口与组播接口不同时，额外在认证接口上打开 raw socket，把 IGMPv2 Report/Leave 同时从认证接口和组播接口发出（认证接口需具备 `CAP_NET_RAW`）。部分 OLT/BNG 要求在承载认证/DHCP 租约的 VLAN 上收到 IGMP 加入报文，才会向组播 VLAN 下发组播流；若两个接口配置为同一个接口则不会重复发送。
+- `multicast.report_mode`（默认 `both`）：IGMPv2 Report/Leave 的发送接口模式：`multicast` 仅在组播接口发送；`auth` 仅在认证接口发送；`both` 在认证接口和组播接口都发送（认证接口需具备 `CAP_NET_RAW`）。部分 OLT/BNG 要求在承载认证/DHCP 租约的 VLAN 上收到 IGMP 加入报文，才会向组播 VLAN 下发组播流；当认证接口与组播接口为同一个接口（或未设置 `auth.interface`）时自动去重，只发送一次。旧配置项 `multicast.report_on_auth` 已移除（`false` 对应 `multicast`，`true` 对应 `both`）。
 - `multicast.buffer_size`：每个 HTTP 订阅者的包缓冲队列长度（默认 256；满时丢最旧包并计数）。
 - `multicast.read_buffer_bytes`：socket 接收缓冲（默认 4 MiB）。
 

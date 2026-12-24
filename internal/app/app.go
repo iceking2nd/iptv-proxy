@@ -23,23 +23,24 @@ import (
 func Run(ctx context.Context, cfg *config.Config, version string) error {
 	log := logging.WithFunc(0)
 
-	authMAC, err := netio.InterfaceMAC(cfg.Auth.Interface)
+	authIface := cfg.EffectiveAuthInterface()
+	authMAC, err := netio.InterfaceMAC(authIface)
 	if err != nil {
-		return fmt.Errorf("auth interface %q: %w", cfg.Auth.Interface, err)
+		return fmt.Errorf("auth interface %q: %w", authIface, err)
 	}
 	if cfg.Auth.MAC != "" {
 		wantMAC, err := net.ParseMAC(cfg.Auth.MAC)
 		if err != nil {
 			return fmt.Errorf("auth.mac: %w", err)
 		}
-		if err := netio.SetInterfaceMAC(cfg.Auth.Interface, wantMAC); err != nil {
+		if err := netio.SetInterfaceMAC(authIface, wantMAC); err != nil {
 			log.WithError(err).Warn("set auth interface MAC failed, continuing with current MAC")
 		} else {
 			authMAC = append(net.HardwareAddr(nil), wantMAC...)
 		}
 	}
 	log.WithFields(map[string]any{
-		"interface": cfg.Auth.Interface, "mac": authMAC.String(), "mode": cfg.Auth.Mode,
+		"interface": authIface, "mac": authMAC.String(), "mode": cfg.Auth.Mode,
 	}).Info("auth interface ready")
 
 	mcSock, err := raw.OpenSocket(cfg.Multicast.Interface, cfg.Multicast.ReadBufferBytes)
@@ -67,19 +68,37 @@ func Run(ctx context.Context, cfg *config.Config, version string) error {
 		MaxQueryDelay:  cfg.Multicast.MaxQueryDelay,
 		SendLeave:      cfg.Multicast.SendLeave,
 	})
-	if cfg.Multicast.ReportOnAuth && cfg.Auth.Interface != cfg.Multicast.Interface {
-		authReportSock, err := raw.OpenSocketOptions(cfg.Auth.Interface, raw.Options{
+	reportIfaces := cfg.ReportInterfaces()
+	reportSocks := make([]igmp.FrameSocket, 0, len(reportIfaces))
+	var extraReportSocks []*raw.Socket
+	for _, iface := range reportIfaces {
+		if iface == cfg.Multicast.Interface {
+			reportSocks = append(reportSocks, mcSock)
+			continue
+		}
+		sock, err := raw.OpenSocketOptions(iface, raw.Options{
 			Protocol:    raw.EthPIPv4,
 			Promiscuous: false,
 		})
 		if err != nil {
+			for _, s := range extraReportSocks {
+				_ = s.Close()
+			}
 			_ = mcSock.Close()
-			return fmt.Errorf("auth report interface %q: %w", cfg.Auth.Interface, err)
+			return fmt.Errorf("auth report interface %q: %w", iface, err)
 		}
-		defer func() { _ = authReportSock.Close() }()
-		igmpMgr.AddReportSocket(authReportSock)
-		log.WithField("interface", cfg.Auth.Interface).Info("IGMP reports will also be sent on auth interface")
+		extraReportSocks = append(extraReportSocks, sock)
+		reportSocks = append(reportSocks, sock)
 	}
+	defer func() {
+		for _, s := range extraReportSocks {
+			_ = s.Close()
+		}
+	}()
+	igmpMgr.SetReportSockets(reportSocks...)
+	log.WithFields(map[string]any{
+		"mode": cfg.Multicast.ReportMode, "interfaces": reportIfaces,
+	}).Info("IGMP report interfaces configured")
 	proxyMgr := proxy.NewManager(igmpMgr, proxy.Config{
 		BufferSize: cfg.Multicast.BufferSize,
 		MaxClients: cfg.HTTP.MaxClients,
@@ -118,7 +137,7 @@ func Run(ctx context.Context, cfg *config.Config, version string) error {
 			return fmt.Errorf("auth static address: %w", err)
 		}
 		if cfg.Auth.StaticApply {
-			if err := netio.ConfigureIPv4Address(cfg.Auth.Interface, ip, mask); err != nil {
+			if err := netio.ConfigureIPv4Address(authIface, ip, mask); err != nil {
 				log.WithError(err).Warn("configure auth interface static address failed, continuing")
 			}
 		}
@@ -126,7 +145,7 @@ func Run(ctx context.Context, cfg *config.Config, version string) error {
 		igmpMgr.SetSourceIP(ip)
 		log.WithFields(map[string]any{"ip": ip.String(), "mask": mask.String()}).Info("using static auth IP")
 	case "dhcp":
-		tr, err := dhcp.NewLinuxTransport(cfg.Auth.Interface, 68)
+		tr, err := dhcp.NewLinuxTransport(authIface, 68)
 		if err != nil {
 			_ = mcSock.Close()
 			return err
@@ -142,11 +161,11 @@ func Run(ctx context.Context, cfg *config.Config, version string) error {
 				igmpMgr.SetSourceIP(l.IP)
 			},
 			OnConfigure: func(ip net.IP, mask net.IPMask) error {
-				return netio.ConfigureIPv4Address(cfg.Auth.Interface, ip, mask)
+				return netio.ConfigureIPv4Address(authIface, ip, mask)
 			},
 			OnExpire: func() {
 				setLeaseIP(nil)
-				if err := netio.ClearIPv4Address(cfg.Auth.Interface); err != nil {
+				if err := netio.ClearIPv4Address(authIface); err != nil {
 					logging.WithFunc(0).WithError(err).Debug("clear expired auth interface address failed")
 				}
 			},

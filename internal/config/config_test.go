@@ -37,6 +37,7 @@ multicast:
   leave_delay: 5s
   max_query_delay: 2s
   send_leave: false
+  report_mode: auth
   buffer_size: 128
   read_buffer_bytes: 1048576
 http:
@@ -69,6 +70,9 @@ http:
 	if cfg.Multicast.BufferSize != 128 || cfg.Multicast.ReadBufferBytes != 1048576 {
 		t.Fatalf("unexpected multicast sizes: %+v", cfg.Multicast)
 	}
+	if cfg.Multicast.ReportMode != ReportModeAuth {
+		t.Fatalf("unexpected report mode: %q", cfg.Multicast.ReportMode)
+	}
 	if cfg.HTTP.Listen != "10.244.215.4:80" || cfg.HTTP.MaxClients != 8 || cfg.HTTP.EnableStatus || cfg.HTTP.StatusInterval != 2*time.Second {
 		t.Fatalf("unexpected http config: %+v", cfg.HTTP)
 	}
@@ -93,7 +97,7 @@ multicast:
 		t.Fatalf("unexpected dhcp defaults: %+v", cfg.Auth.DHCP)
 	}
 	if cfg.Multicast.ReportInterval != 30*time.Second || cfg.Multicast.LeaveDelay != 2*time.Second ||
-		!cfg.Multicast.SendLeave || !cfg.Multicast.ReportOnAuth || cfg.Multicast.BufferSize != 256 || cfg.Multicast.MaxQueryDelay != 5*time.Second {
+		!cfg.Multicast.SendLeave || cfg.Multicast.ReportMode != ReportModeBoth || cfg.Multicast.BufferSize != 256 || cfg.Multicast.MaxQueryDelay != 5*time.Second {
 		t.Fatalf("unexpected multicast defaults: %+v", cfg.Multicast)
 	}
 	if cfg.HTTP.Listen != "127.0.0.1:18080" || cfg.HTTP.ContentType != "video/mpeg" || cfg.HTTP.MaxClients != 32 || !cfg.HTTP.EnableStatus || cfg.HTTP.StatusInterval != time.Second {
@@ -128,7 +132,7 @@ func TestLoadAllFromEnvironmentOnly(t *testing.T) {
 		"IPTV_PROXY_MULTICAST_LEAVE_DELAY":       "3s",
 		"IPTV_PROXY_MULTICAST_MAX_QUERY_DELAY":   "4s",
 		"IPTV_PROXY_MULTICAST_SEND_LEAVE":        "false",
-		"IPTV_PROXY_MULTICAST_REPORT_ON_AUTH":    "false",
+		"IPTV_PROXY_MULTICAST_REPORT_MODE":       "multicast",
 		"IPTV_PROXY_MULTICAST_BUFFER_SIZE":       "64",
 		"IPTV_PROXY_MULTICAST_READ_BUFFER_BYTES": "2048",
 		"IPTV_PROXY_HTTP_LISTEN":                 "127.0.0.1:9999",
@@ -157,7 +161,7 @@ func TestLoadAllFromEnvironmentOnly(t *testing.T) {
 	if cfg.Multicast.Interface != "env-mc" || cfg.Multicast.SourceMAC != "02:00:00:00:00:01" ||
 		cfg.Multicast.ReportInterval != 40*time.Second || cfg.Multicast.LeaveDelay != 3*time.Second ||
 		cfg.Multicast.MaxQueryDelay != 4*time.Second || cfg.Multicast.SendLeave ||
-		cfg.Multicast.ReportOnAuth || cfg.Multicast.BufferSize != 64 || cfg.Multicast.ReadBufferBytes != 2048 {
+		cfg.Multicast.ReportMode != ReportModeMulticast || cfg.Multicast.BufferSize != 64 || cfg.Multicast.ReadBufferBytes != 2048 {
 		t.Fatalf("unexpected multicast env values: %+v", cfg.Multicast)
 	}
 	if cfg.HTTP.Listen != "127.0.0.1:9999" || cfg.HTTP.ContentType != "application/octet-stream" ||
@@ -207,6 +211,61 @@ func TestExampleConfigLoads(t *testing.T) {
 	}
 }
 
+func TestLoadAuthInterfaceOptionalFallback(t *testing.T) {
+	p := writeTempConfig(t, `
+multicast:
+  interface: eth-mc
+  report_mode: AUTH
+`)
+	cfg, err := Load(p, "")
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.Auth.Interface != "" {
+		t.Fatalf("auth.interface should remain unset, got %q", cfg.Auth.Interface)
+	}
+	if got := cfg.EffectiveAuthInterface(); got != "eth-mc" {
+		t.Fatalf("EffectiveAuthInterface() = %q, want eth-mc", got)
+	}
+	if cfg.Multicast.ReportMode != ReportModeAuth {
+		t.Fatalf("report_mode = %q, want auth", cfg.Multicast.ReportMode)
+	}
+}
+
+func TestReportInterfaces(t *testing.T) {
+	cases := []struct {
+		name      string
+		authIface string
+		mcIface   string
+		mode      string
+		want      []string
+	}{
+		{"both different", "eth-auth", "eth-mc", ReportModeBoth, []string{"eth-mc", "eth-auth"}},
+		{"both same explicit", "eth-mc", "eth-mc", ReportModeBoth, []string{"eth-mc"}},
+		{"both same fallback", "", "eth-mc", ReportModeBoth, []string{"eth-mc"}},
+		{"multicast only", "eth-auth", "eth-mc", ReportModeMulticast, []string{"eth-mc"}},
+		{"auth only", "eth-auth", "eth-mc", ReportModeAuth, []string{"eth-auth"}},
+		{"auth only same fallback", "", "eth-mc", ReportModeAuth, []string{"eth-mc"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := Default()
+			c.Auth.Interface = tc.authIface
+			c.Multicast.Interface = tc.mcIface
+			c.Multicast.ReportMode = tc.mode
+			got := c.ReportInterfaces()
+			if len(got) != len(tc.want) {
+				t.Fatalf("ReportInterfaces() = %v, want %v", got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("ReportInterfaces() = %v, want %v", got, tc.want)
+				}
+			}
+		})
+	}
+}
+
 func TestValidateAndStaticAddress(t *testing.T) {
 	valid := Default()
 	valid.Auth.Interface = "eth-auth"
@@ -219,8 +278,9 @@ func TestValidateAndStaticAddress(t *testing.T) {
 		name   string
 		mutate func(*Config)
 	}{
-		{"missing auth iface", func(c *Config) { c.Auth.Interface = "" }},
 		{"missing mc iface", func(c *Config) { c.Multicast.Interface = "" }},
+		{"bad report mode", func(c *Config) { c.Multicast.ReportMode = "all" }},
+		{"empty report mode", func(c *Config) { c.Multicast.ReportMode = "" }},
 		{"bad mode", func(c *Config) { c.Auth.Mode = "dhcpd" }},
 		{"static missing ip", func(c *Config) { c.Auth.Mode = "static" }},
 		{"static bad ip", func(c *Config) { c.Auth.Mode = "static"; c.Auth.StaticIP = "999.1.1.1" }},
@@ -242,6 +302,16 @@ func TestValidateAndStaticAddress(t *testing.T) {
 				t.Fatalf("expected validation error for %s", tc.name)
 			}
 		})
+	}
+
+	// auth.interface is optional and falls back to multicast.interface.
+	noAuth := Default()
+	noAuth.Multicast.Interface = "eth-mc"
+	if err := noAuth.Validate(); err != nil {
+		t.Fatalf("config without auth.interface rejected: %v", err)
+	}
+	if got := noAuth.EffectiveAuthInterface(); got != "eth-mc" {
+		t.Fatalf("EffectiveAuthInterface() = %q, want eth-mc", got)
 	}
 
 	// CIDR form and prefix form

@@ -189,6 +189,44 @@ func TestReportsAndLeavesSentToAllReportSockets(t *testing.T) {
 	}
 }
 
+func TestSetReportSocketsSupportsAuthOnly(t *testing.T) {
+	mcMAC, _ := net.ParseMAC("26:e3:48:e1:83:dd")
+	authMAC, _ := net.ParseMAC("26:e3:48:e1:83:de")
+	srcMAC, _ := net.ParseMAC("26:e3:48:e1:83:df")
+	mcSock := newFakeSocket(mcMAC)
+	authSock := newFakeSocket(authMAC)
+	mgr := NewManager(mcSock, Config{
+		SourceMAC:      srcMAC,
+		ReportInterval: time.Hour,
+		LeaveDelay:     0,
+		SendLeave:      true,
+	})
+	mgr.SetReportSockets(authSock)
+	mgr.SetSourceIP(net.ParseIP("10.242.65.102"))
+	group := net.ParseIP("239.3.1.21").To4()
+	if err := mgr.Join(group); err != nil {
+		t.Fatalf("Join: %v", err)
+	}
+	pkts := waitPackets(t, authSock, 1, time.Second)
+	_, _, dstIP, msg := decodeIGMPFrame(t, pkts[0])
+	if msg.Type != packet.IGMPTypeReportV2 || !msg.Group.Equal(group) || !dstIP.Equal(group) {
+		t.Fatalf("auth report mismatch: dst=%v msg=%+v", dstIP, msg)
+	}
+	time.Sleep(30 * time.Millisecond)
+	if got := len(mcSock.packets()); got != 0 {
+		t.Fatalf("multicast socket should not receive reports in auth-only mode, got %d", got)
+	}
+	mgr.Leave(group)
+	pkts = waitPackets(t, authSock, 2, time.Second)
+	_, _, dstIP, msg = decodeIGMPFrame(t, pkts[1])
+	if msg.Type != packet.IGMPTypeLeaveV2 || !msg.Group.Equal(group) || dstIP.String() != "224.0.0.2" {
+		t.Fatalf("auth leave mismatch: dst=%v msg=%+v", dstIP, msg)
+	}
+	if got := len(mcSock.packets()); got != 0 {
+		t.Fatalf("multicast socket should not receive leaves in auth-only mode, got %d", got)
+	}
+}
+
 func TestRejoinCancelsPendingLeave(t *testing.T) {
 	sock := newFakeSocket(nil)
 	mgr := NewManager(sock, Config{
